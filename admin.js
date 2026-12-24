@@ -119,8 +119,8 @@ function orderCard(o) {
     </div>
     <div class="items">${lines}</div>
     <div class="acts">
+      ${phone ? `<a class="call" href="tel:${phone}" aria-label="اتصل بالعميل">اتصل بالعميل</a>` : ''}
       ${wa ? `<a class="wa" href="${wa}?text=${msg}" target="_blank" rel="noopener">تأكيد على واتساب</a>` : ''}
-      ${phone ? `<a href="tel:${phone}">اتصال</a>` : ''}
       ${o.status !== 'confirmed' ? `<button data-st="confirmed" data-id="${esc(o.id)}">اتأكد</button>` : ''}
       ${o.status !== 'delivered' ? `<button data-st="delivered" data-id="${esc(o.id)}">اتسلّم</button>` : ''}
       ${o.status !== 'cancelled' ? `<button data-st="cancelled" data-id="${esc(o.id)}">ملغي</button>` : ''}
@@ -183,6 +183,15 @@ function viewSettings() {
     <label>صورة الهيرو</label><input id="s-hero_image" value="${esc(s.hero_image || '')}" dir="ltr">
     <label>نبذة عن المحل</label><textarea id="s-about">${esc(s.about || '')}</textarea>
     <button class="btn btn-primary btn-block" id="s-save">حفظ الإعدادات</button>
+  </div>
+  <div class="pf">
+    <div style="font-size:15px;font-weight:700;margin-bottom:8px">تغيير كود الدخول</div>
+    <div class="mini">اكتب الكود الحالي، ثم كودًا جديدًا من 6 إلى 32 حرفًا أو رقمًا وأكّده. احفظ الكود الجديد بنفسك، الخزنة لا تتحدث تلقائيًا.</div>
+    <label for="code-current">الكود الحالي</label><input id="code-current" type="password" inputmode="text" autocomplete="current-password" minlength="6" maxlength="32">
+    <label for="code-new">الكود الجديد</label><input id="code-new" type="password" inputmode="text" autocomplete="new-password" minlength="6" maxlength="32">
+    <label for="code-confirm">تأكيد الكود الجديد</label><input id="code-confirm" type="password" inputmode="text" autocomplete="new-password" minlength="6" maxlength="32">
+    <div class="mini" id="code-msg" aria-live="polite"></div>
+    <button class="btn btn-primary btn-block" id="code-save">حفظ الكود الجديد</button>
   </div>`;
 }
 
@@ -247,6 +256,39 @@ function bind() {
     ssave.disabled = false;
     if (r && r.ok) { await loadCatalog(); toast('اتحفظ'); } else toast('حصلت مشكلة');
   });
+  const codeSave = $('#code-save');
+  if (codeSave) codeSave.addEventListener('click', async () => {
+    const current = ($('#code-current').value || '').trim();
+    const next = ($('#code-new').value || '').trim();
+    const confirm = ($('#code-confirm').value || '').trim();
+    const msg = $('#code-msg');
+    msg.textContent = '';
+    if (!current || !next || !confirm) { msg.textContent = 'اكتب الكود الحالي والجديد وأكّده.'; return; }
+    if (next.length < 6 || next.length > 32) { msg.textContent = 'الكود الجديد لازم يكون من 6 إلى 32 حرفًا أو رقمًا.'; return; }
+    if (next !== confirm) { msg.textContent = 'تأكيد الكود الجديد غير مطابق.'; return; }
+    if (next === current) { msg.textContent = 'اختار كودًا جديدًا مختلفًا عن الحالي.'; return; }
+    codeSave.disabled = true;
+    try {
+      const nextHash = await sha256(next);
+      const r = await rpc('admin_change_code', { p_current_hash: await sha256(current), p_new_hash: nextHash });
+      if (r && r.ok) {
+        A.hash = nextHash;
+        sessionStorage.setItem(PASS_KEY, nextHash);
+        $('#code-current').value = '';
+        $('#code-new').value = '';
+        $('#code-confirm').value = '';
+        msg.textContent = 'تم تغيير كود الدخول. احتفظ بالكود الجديد، الخزنة لا تتحدث تلقائيًا.';
+        toast('اتغير كود الدخول');
+      } else {
+        msg.textContent = (r && r.locked) ? 'محاولات كتير — استني شوية.' : 'الكود الحالي غير صحيح، ولم يتغير الكود.';
+      }
+    } catch (e) {
+      msg.textContent = 'تعذر تأكيد التغيير بسبب مشكلة اتصال. لو لم يعمل الكود الحالي، جرّب الكود الجديد عند تسجيل الدخول.';
+    } finally {
+      codeSave.disabled = false;
+    }
+  });
+
 }
 
 /* ---------------- boot ---------------- */
